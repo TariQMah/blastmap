@@ -75,7 +75,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: musbabaff/blastmap@v0.1.0
+      - uses: musbabaff/blastmap@v0.1.1
         with:
           base-ref: origin/${{ github.base_ref }}
           fail-on-cycles: 'true'
