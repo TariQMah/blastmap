@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>blastmap — Interactive Isometric Codebase Map &amp; Blast-Radius Simulator</title>
+<meta name="description" content="Click any file to trace every downstream route, module, and test it breaks. Zero-LLM static dependency graph, Tarjan cycle detector, isometric SVGs, and AGENTS.md blueprints."/>
+<style>
+  :root { --bg:#0b0e14; --panel:#121722; --card:#171d2b; --line:#263044; --ink:#f1f5f9; --muted:#8e9bb3; --accent:#ff5e1a; --cyan:#38bdf8; --green:#22c55e; --amber:#f59e0b; --purple:#a855f7; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:ui-sans-serif,system-ui,-apple-system,sans-serif; }
+  .mono { font-family:ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace; }
+  .wrap { max-width:1200px; margin:0 auto; padding:28px 20px 56px; }
+  .hero { display:flex; flex-wrap:wrap; align-items:flex-end; justify-content:space-between; gap:18px; margin-bottom:20px; }
+  .badge { display:inline-flex; align-items:center; gap:7px; padding:5px 12px; border-radius:999px; background:#182030; border:1px solid #2b3954; font-size:12px; font-weight:700; color:#d7e0ef; }
+  .badge i { width:8px; height:8px; border-radius:50%; background:var(--accent); display:inline-block; }
+  h1 { margin:10px 0 6px; font-size:clamp(30px,4.5vw,44px); letter-spacing:-.03em; line-height:1.05; }
+  .lead { margin:0; color:var(--muted); max-width:650px; font-size:16px; line-height:1.5; }
+  .cmd { display:flex; align-items:center; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:10px 14px; }
+  .btn { appearance:none; border:1px solid #323e57; background:#1e2638; color:#fff; border-radius:9px; padding:7px 12px; font-size:12px; font-weight:700; cursor:pointer; text-decoration:none; }
+  .btn.primary { background:var(--accent); border-color:var(--accent); }
+
+  .bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:10px 14px; margin-bottom:16px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .chip { appearance:none; border:1px solid var(--line); background:var(--bg); color:var(--muted); padding:6px 11px; border-radius:999px; font-size:12px; font-weight:700; cursor:pointer; }
+  .chip.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .legend { display:flex; flex-wrap:wrap; gap:12px; font-size:11px; color:var(--muted); }
+  .lg { display:inline-flex; align-items:center; gap:5px; }
+  .sw { width:10px; height:10px; border-radius:3px; display:inline-block; }
+
+  .grid { display:grid; grid-template-columns:1fr 350px; gap:16px; }
+  @media (max-width:920px){ .grid { grid-template-columns:1fr; } }
+
+  .stage { background:radial-gradient(circle at 50% 0%, #172033 0%, #0d111a 72%); border:1px solid var(--line); border-radius:18px; padding:18px; display:flex; flex-direction:column; gap:14px; }
+  .plane { border:1px solid var(--line); border-radius:14px; padding:12px 14px; background:rgba(18,23,34,.82); transform:skewX(-4deg); }
+  .plane-inner { transform:skewX(4deg); }
+  .phd { display:flex; justify-content:space-between; font-size:10px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; margin-bottom:9px; }
+  .nodes { display:flex; flex-wrap:wrap; gap:8px; }
+  .node { appearance:none; border:1.5px solid var(--line); background:var(--card); color:var(--ink); border-radius:10px; padding:8px 11px; font-size:12px; font-weight:700; cursor:pointer; text-align:left; transition:all .15s ease; }
+  .node:hover { border-color:var(--cyan); transform:translateY(-2px); }
+  .node.sel { border-color:var(--accent); background:rgba(255,94,26,.24); box-shadow:0 0 0 2px rgba(255,94,26,.4); }
+  .node.h1 { border-color:#ff5e1a; background:rgba(255,94,26,.16); }
+  .node.h2 { border-color:#f59e0b; background:rgba(245,158,11,.15); }
+  .node.thit { border-color:#22c55e; background:rgba(34,197,94,.18); }
+  .node.up { border-color:#38bdf8; background:rgba(56,189,248,.16); }
+  .node.dim { opacity:.3; }
+  .nsub { display:block; font-size:10px; color:var(--muted); font-weight:500; margin-top:2px; }
+
+  .side { display:flex; flex-direction:column; gap:12px; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  .k { font-size:10px; font-weight:800; letter-spacing:.1em; color:var(--muted); text-transform:uppercase; }
+  .pill { display:inline-block; padding:3px 9px; border-radius:999px; font-size:11px; font-weight:800; }
+  .pill.CRITICAL { background:#dc2626; color:#fff; }
+  .pill.HIGH { background:#ea580c; color:#fff; }
+  .pill.MODERATE { background:#d97706; color:#fff; }
+  .pill.LOW { background:#16a34a; color:#fff; }
+  .ul { margin:8px 0 0; padding:0; list-style:none; display:flex; flex-direction:column; gap:5px; font-size:12px; max-height:150px; overflow:auto; }
+  .ul li { padding:5px 8px; background:var(--bg); border:1px solid var(--line); border-radius:7px; }
+  pre { margin:8px 0 0; padding:10px; background:var(--bg); border:1px solid var(--line); border-radius:10px; font-size:11px; white-space:pre-wrap; max-height:170px; overflow:auto; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div>
+        <span class="badge"><i></i> Zero-LLM · Zero-Dependencies · TypeScript, JS, Python, Go &amp; Rust</span>
+        <h1>blastmap</h1>
+        <p class="lead">Click any file in the stacked isometric layers below to simulate editing it — see its exact downstream blast radius, affected routes, impacted tests, and circular cycles instantly.</p>
+      </div>
+      <div class="cmd">
+        <code class="mono" style="font-size:15px;font-weight:700;">npx blastmap</code>
+        <button class="btn primary" id="copyCmd" type="button">Copy</button>
+        <a class="btn" href="https://github.com/musbabaff/blastmap" target="_blank" rel="noreferrer">GitHub ★</a>
+      </div>
+    </div>
+
+    <div class="bar">
+      <div class="chips" id="repoTabs">
+        <span class="k" style="margin-right:4px;">Sample Repo</span>
+        <button class="chip on" data-r="saas" type="button">SaaS Billing API (TS)</button>
+        <button class="chip" data-r="agents" type="button">Multi-Agent Runtime (TS/Py)</button>
+        <button class="chip" data-r="mesh" type="button">Payments Mesh (Go/TS)</button>
+      </div>
+      <div class="legend mono">
+        <span class="lg"><i class="sw" style="background:#ff5e1a"></i>Edited / Hop 1</span>
+        <span class="lg"><i class="sw" style="background:#f59e0b"></i>Hop 2+</span>
+        <span class="lg"><i class="sw" style="background:#22c55e"></i>Tests to run</span>
+        <span class="lg"><i class="sw" style="background:#38bdf8"></i>Upstream dep</span>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="stage" id="stage"></div>
+      <aside class="side">
+        <div class="box">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="k">Simulated Edit Target</span>
+            <span class="pill HIGH" id="rPill">HIGH</span>
+          </div>
+          <div class="mono" id="rTarget" style="font-size:14px;font-weight:800;margin-top:8px;">—</div>
+          <div class="mono" id="rMeta" style="font-size:11px;color:var(--muted);margin-top:4px;"></div>
+        </div>
+
+        <div class="box">
+          <div class="k">Downstream Blast Radius (<span id="rImpN">0</span>)</div>
+          <ul class="ul mono" id="rImp"></ul>
+        </div>
+
+        <div class="box">
+          <div class="k">Tests You Must Run (<span id="rTestN">0</span>)</div>
+          <ul class="ul mono" id="rTest"></ul>
+        </div>
+
+        <div class="box">
+          <div class="k">Generated AGENTS.md Excerpt</div>
+          <pre class="mono" id="rAgents"></pre>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+<script>
+(function() {
+  var SAMPLES = {
+    saas: {
+      name: 'saas-billing-api',
+      defaultSelect: 'src/core/auth.ts',
+      nodes: [
+        { id:'src/server.ts', layer:'entry', lines:84, churn:6 },
+        { id:'src/routes/checkout.ts', layer:'route', lines:162, churn:14 },
+        { id:'src/routes/webhooks.ts', layer:'route', lines:128, churn:11 },
+        { id:'src/routes/users.ts', layer:'route', lines:96, churn:5 },
+        { id:'src/core/auth.ts', layer:'core', lines:194, churn:19 },
+        { id:'src/core/billing.ts', layer:'core', lines:245, churn:17 },
+        { id:'src/core/audit.ts', layer:'core', lines:72, churn:4 },
+        { id:'src/db/schema.ts', layer:'data', lines:210, churn:12 },
+        { id:'src/config/env.ts', layer:'config', lines:58, churn:8 },
+        { id:'test/checkout.test.ts', layer:'test', lines:140, churn:9 },
+        { id:'test/auth.test.ts', layer:'test', lines:118, churn:7 }
+      ],
+      edges: [
+        ['src/server.ts','src/routes/checkout.ts'],
+        ['src/server.ts','src/routes/webhooks.ts'],
+        ['src/server.ts','src/routes/users.ts'],
+        ['src/routes/checkout.ts','src/core/billing.ts'],
+        ['src/routes/checkout.ts','src/core/auth.ts'],
+        ['src/routes/webhooks.ts','src/core/billing.ts'],
+        ['src/routes/users.ts','src/core/auth.ts'],
+        ['src/core/billing.ts','src/db/schema.ts'],
+        ['src/core/auth.ts','src/db/schema.ts'],
+        ['src/core/auth.ts','src/core/audit.ts'],
+        ['src/core/audit.ts','src/core/auth.ts'],
+        ['src/db/schema.ts','src/config/env.ts'],
+        ['test/checkout.test.ts','src/routes/checkout.ts'],
+        ['test/auth.test.ts','src/core/auth.ts']
+      ]
+    },
+    agents: {
+      name: 'agent-runtime',
+      defaultSelect: 'src/core/tool-router.ts',
+      nodes: [
+        { id:'src/cli.ts', layer:'entry', lines:110, churn:9 },
+        { id:'src/routes/mcp-server.ts', layer:'route', lines:190, churn:13 },
+        { id:'src/ui/trace-view.tsx', layer:'ui', lines:260, churn:15 },
+        { id:'src/core/planner.ts', layer:'core', lines:220, churn:21 },
+        { id:'src/core/tool-router.ts', layer:'core', lines:175, churn:18 },
+        { id:'src/core/sandbox.ts', layer:'core', lines:148, churn:10 },
+        { id:'src/store/memory.ts', layer:'data', lines:132, churn:8 },
+        { id:'test/planner.test.ts', layer:'test', lines:155, churn:11 },
+        { id:'test/mcp.test.ts', layer:'test', lines:98, churn:6 }
+      ],
+      edges: [
+        ['src/cli.ts','src/core/planner.ts'],
+        ['src/cli.ts','src/routes/mcp-server.ts'],
+        ['src/routes/mcp-server.ts','src/core/tool-router.ts'],
+        ['src/ui/trace-view.tsx','src/store/memory.ts'],
+        ['src/core/planner.ts','src/core/tool-router.ts'],
+        ['src/core/planner.ts','src/store/memory.ts'],
+        ['src/core/tool-router.ts','src/core/sandbox.ts'],
+        ['test/planner.test.ts','src/core/planner.ts'],
+        ['test/mcp.test.ts','src/routes/mcp-server.ts']
+      ]
+    },
+    mesh: {
+      name: 'payments-mesh',
+      defaultSelect: 'pkg/ledger/tx.go',
+      nodes: [
+        { id:'cmd/gateway/main.go', layer:'entry', lines:92, churn:7 },
+        { id:'api/handlers/payout.go', layer:'route', lines:154, churn:12 },
+        { id:'api/handlers/refund.go', layer:'route', lines:116, churn:8 },
+        { id:'pkg/ledger/tx.go', layer:'core', lines:278, churn:22 },
+        { id:'pkg/fraud/rules.go', layer:'core', lines:184, churn:14 },
+        { id:'pkg/store/postgres.go', layer:'data', lines:160, churn:9 },
+        { id:'pkg/ledger/tx_test.go', layer:'test', lines:210, churn:13 },
+        { id:'api/handlers/payout_test.go', layer:'test', lines:134, churn:8 }
+      ],
+      edges: [
+        ['cmd/gateway/main.go','api/handlers/payout.go'],
+        ['cmd/gateway/main.go','api/handlers/refund.go'],
+        ['api/handlers/payout.go','pkg/ledger/tx.go'],
+        ['api/handlers/payout.go','pkg/fraud/rules.go'],
+        ['api/handlers/refund.go','pkg/ledger/tx.go'],
+        ['pkg/ledger/tx.go','pkg/store/postgres.go'],
+        ['pkg/ledger/tx_test.go','pkg/ledger/tx.go'],
+        ['api/handlers/payout_test.go','api/handlers/payout.go']
+      ]
+    }
+  };
+
+  var LAYERS = [
+    ['entry','ENTRY & CLI','#38bdf8'],
+    ['route','ROUTES & API','#a855f7'],
+    ['ui','UI & VIEWS','#ec4899'],
+    ['core','CORE LOGIC','#ff5e1a'],
+    ['data','DATA & STORE','#22c55e'],
+    ['config','CONFIG & TYPES','#eab308'],
+    ['test','TEST SUITE','#14b8a6']
+  ];
+
+  var activeRepoKey = 'saas';
+  var selectedId = SAMPLES.saas.defaultSelect;
+
+  function blast(sample, target) {
+    var rev = {}, fwd = {};
+    sample.nodes.forEach(function(n){ rev[n.id] = []; fwd[n.id] = []; });
+    sample.edges.forEach(function(e){ rev[e[1]].push(e[0]); fwd[e[0]].push(e[1]); });
+    var depths = {}, vis = {}; vis[target] = true;
+    var q = [{ id: target, d: 0 }];
+    while (q.length) {
+      var cur = q.shift();
+      rev[cur.id].forEach(function(dep) {
+        if (!vis[dep]) { vis[dep] = true; depths[dep] = cur.d + 1; q.push({ id: dep, d: cur.d + 1 }); }
+      });
+    }
+    return { depths: depths, up: fwd[target] || [] };
+  }
+
+  function render() {
+    var sample = SAMPLES[activeRepoKey];
+    var nodeMap = {};
+    sample.nodes.forEach(function(n){ nodeMap[n.id] = n; });
+    var res = blast(sample, selectedId);
+    var upSet = {}; res.up.forEach(function(u){ upSet[u] = true; });
+
+    var html = '';
+    LAYERS.forEach(function(meta) {
+      var list = sample.nodes.filter(function(n){ return n.layer === meta[0]; });
+      if (!list.length) return;
+      html += '<div class="plane" style="border-left:3px solid ' + meta[2] + '"><div class="plane-inner">' +
+        '<div class="phd" style="color:' + meta[2] + '"><span>' + meta[1] + '</span><span class="mono">' + list.length + ' files</span></div>' +
+        '<div class="nodes">';
+      list.forEach(function(n) {
+        var cls = 'node mono';
+        if (n.id === selectedId) cls += ' sel';
+        else if (res.depths[n.id]) cls += (n.layer === 'test' ? ' thit' : (res.depths[n.id] === 1 ? ' h1' : ' h2'));
+        else if (upSet[n.id]) cls += ' up';
+        else cls += ' dim';
+        var short = n.id.split('/').pop();
+        html += '<button class="' + cls + '" data-id="' + n.id + '" type="button">' + short +
+          '<span class="nsub">churn ' + n.churn + ' · ' + n.lines + 'L</span></button>';
+      });
+      html += '</div></div></div>';
+    });
+
+    var stage = document.getElementById('stage');
+    stage.innerHTML = html;
+    stage.querySelectorAll('.node').forEach(function(btn) {
+      btn.addEventListener('click', function() { selectedId = btn.getAttribute('data-id'); render(); });
+    });
+
+    var impacted = Object.keys(res.depths).sort(function(a, b){ return res.depths[a] - res.depths[b]; });
+    var tests = impacted.filter(function(x){ return nodeMap[x].layer === 'test'; });
+    var pct = Math.round((impacted.length / Math.max(1, sample.nodes.length - 1)) * 100);
+    var tier = pct >= 40 ? 'CRITICAL' : (pct >= 20 ? 'HIGH' : (impacted.length >= 2 ? 'MODERATE' : 'LOW'));
+
+    document.getElementById('rTarget').textContent = selectedId;
+    document.getElementById('rMeta').textContent = 'layer: ' + nodeMap[selectedId].layer + ' · git churn: ' + nodeMap[selectedId].churn + ' commits · blast: ' + pct + '%';
+    var pill = document.getElementById('rPill');
+    pill.textContent = tier + ' (' + pct + '%)';
+    pill.className = 'pill ' + tier;
+    document.getElementById('rImpN').textContent = String(impacted.length);
+    document.getElementById('rImp').innerHTML = impacted.map(function(x){ return '<li>[hop ' + res.depths[x] + '] ' + x + '</li>'; }).join('') || '<li>Zero downstream dependents</li>';
+    document.getElementById('rTestN').textContent = String(tests.length);
+    document.getElementById('rTest').innerHTML = tests.map(function(x){ return '<li>✔ ' + x + '</li>'; }).join('') || '<li>No linked test files</li>';
+    document.getElementById('rAgents').textContent =
+      '# Architecture Blueprint — ' + sample.name + '\n' +
+      '## Keystone Alert: `' + selectedId + '`\n' +
+      '- Blast radius: ' + impacted.length + ' files (' + pct + '% — ' + tier + ')\n' +
+      '- Required tests: ' + (tests.join(', ') || 'none') + '\n' +
+      '- Upstream deps: ' + (res.up.join(', ') || 'leaf module');
+  }
+
+  document.querySelectorAll('#repoTabs .chip').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      document.querySelectorAll('#repoTabs .chip').forEach(function(b){ b.classList.remove('on'); });
+      btn.classList.add('on');
+      activeRepoKey = btn.getAttribute('data-r');
+      selectedId = SAMPLES[activeRepoKey].defaultSelect;
+      render();
+    });
+  });
+
+  document.getElementById('copyCmd').addEventListener('click', function() {
+    navigator.clipboard && navigator.clipboard.writeText('npx blastmap');
+    this.textContent = 'Copied!';
+    setTimeout(function(){ document.getElementById('copyCmd').textContent = 'Copy'; }, 1400);
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

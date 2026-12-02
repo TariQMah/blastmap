@@ -1,0 +1,26 @@
+name: 'BlastMap PR Impact'
+description: 'Zero-LLM PR blast-radius map, impacted tests list, and circular dependency check for every pull request.'
+author: 'Mustafa Babayev'
+branding:
+  icon: 'layers'
+  color: 'orange'
+inputs:
+  base-ref:
+    description: 'Git base ref to diff against (e.g. origin/main or HEAD~1)'
+    required: false
+    default: 'HEAD~1'
+  fail-on-cycles:
+    description: 'Fail the workflow if circular dependencies are detected'
+    required: false
+    default: 'false'
+runs:
+  using: 'composite'
+  steps:
+    - name: Run BlastMap PR Impact Report
+      shell: bash
+      run: |
+        ARGS=("diff" "${{ inputs.base-ref }}")
+        if [ "${{ inputs.fail-on-cycles }}" = "true" ]; then
+          ARGS+=("--fail-on-cycles")
+        fi
+        npx -y blastmap@latest "${ARGS[@]}" >> "$GITHUB_STEP_SUMMARY"

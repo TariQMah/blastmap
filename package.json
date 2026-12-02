@@ -1,0 +1,64 @@
+{
+  "name": "blastmap",
+  "version": "0.1.0",
+  "description": "Zero-LLM interactive isometric codebase map, blast-radius simulator, circular dependency detector, and AGENTS.md blueprint generator.",
+  "license": "MIT",
+  "author": "Mustafa Babayev <musbabaff@users.noreply.github.com>",
+  "homepage": "https://musbabaff.github.io/blastmap/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/musbabaff/blastmap.git"
+  },
+  "bugs": {
+    "url": "https://github.com/musbabaff/blastmap/issues"
+  },
+  "keywords": [
+    "codebase-map",
+    "blast-radius",
+    "architecture-diagram",
+    "dependency-graph",
+    "isometric",
+    "circular-dependencies",
+    "agents-md",
+    "claude-code",
+    "static-analysis",
+    "zero-dependencies",
+    "github-action",
+    "developer-tools"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "blastmap": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "skills",
+    "action.yml",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "clean": "node -e \"const fs=require('node:fs');fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('dist-test',{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "pnpm build && tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
+    "verify": "pnpm typecheck && pnpm test",
+    "prepublishOnly": "pnpm clean && pnpm verify"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}

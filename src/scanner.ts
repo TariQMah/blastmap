@@ -1,0 +1,361 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { ArchLayer, DependencyEdge, FileNode, LanguageId } from './types.js';
+
+const SKIP_DIRS = new Set([
+  '.git',
+  'node_modules',
+  'dist',
+  'dist-test',
+  'build',
+  'out',
+  '.next',
+  '.nuxt',
+  '.svelte-kit',
+  'coverage',
+  'vendor',
+  'target',
+  '__pycache__',
+  '.venv',
+  'venv',
+  '.turbo',
+  '.cache',
+]);
+
+const EXT_TO_LANG: Record<string, LanguageId> = {
+  '.ts': 'typescript',
+  '.tsx': 'typescript',
+  '.mts': 'typescript',
+  '.cts': 'typescript',
+  '.js': 'javascript',
+  '.jsx': 'javascript',
+  '.mjs': 'javascript',
+  '.cjs': 'javascript',
+  '.py': 'python',
+  '.go': 'go',
+  '.rs': 'rust',
+};
+
+const JS_TS_EXTENSIONS = ['.ts', '.tsx', '.mts', '.js', '.jsx', '.mjs', '.cjs'];
+
+export function toPosix(p: string): string {
+  return p.split(path.sep).join('/');
+}
+
+export function classifyLayer(relPath: string): ArchLayer {
+  const lower = relPath.toLowerCase();
+  const base = path.posix.basename(lower);
+  if (
+    lower.includes('/test/') ||
+    lower.includes('/tests/') ||
+    lower.includes('/__tests__/') ||
+    lower.startsWith('test/') ||
+    lower.startsWith('tests/') ||
+    /\.(test|spec)\.[a-z0-9]+$/.test(base) ||
+    /_test\.(go|py|rs)$/.test(base) ||
+    /^test_.*\.py$/.test(base)
+  ) {
+    return 'test';
+  }
+  if (
+    lower.includes('/routes/') ||
+    lower.includes('/api/') ||
+    lower.includes('/pages/') ||
+    lower.includes('/controllers/') ||
+    lower.includes('/handlers/') ||
+    /route|handler|controller|endpoint/.test(base)
+  ) {
+    return 'route';
+  }
+  if (
+    lower.includes('/components/') ||
+    lower.includes('/views/') ||
+    lower.includes('/ui/') ||
+    lower.endsWith('.tsx') ||
+    lower.endsWith('.jsx') ||
+    /(^|\/)ui\.[a-z]+$/.test(lower)
+  ) {
+    return 'ui';
+  }
+  if (
+    lower.includes('/db/') ||
+    lower.includes('/database/') ||
+    lower.includes('/models/') ||
+    lower.includes('/schema/') ||
+    lower.includes('/store/') ||
+    /schema|model|store|repo|db|prisma|drizzle|sql|storage/.test(base)
+  ) {
+    return 'data';
+  }
+  if (
+    lower.includes('/config/') ||
+    /config|env|settings|constants|types/.test(base)
+  ) {
+    return 'config';
+  }
+  if (
+    /^(cli|main|index|app|server|bin|mod|lib)\.[a-z0-9]+$/.test(base) ||
+    lower.startsWith('bin/')
+  ) {
+    return 'entry';
+  }
+  return 'core';
+}
+
+function stripComments(source: string, lang: LanguageId): string {
+  if (lang === 'python') {
+    return source.replace(/#[^\n]*/g, '');
+  }
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+    .replace(/(^|[^:\\])\/\/[^\n]*/g, '$1');
+}
+
+function extractExports(source: string, lang: LanguageId): string[] {
+  const found = new Set<string>();
+  const clean = stripComments(source, lang);
+  if (lang === 'typescript' || lang === 'javascript') {
+    for (const m of clean.matchAll(/\bexport\s+(?:async\s+)?(?:function|class|const|let|var|type|interface|enum)\s+([A-Za-z_$][\w$]*)/g)) {
+      found.add(m[1]);
+    }
+    if (/\bexport\s+default\b/.test(clean)) found.add('default');
+  } else if (lang === 'python') {
+    for (const m of clean.matchAll(/^(?:def|class)\s+([A-Za-z][A-Za-z0-9_]*)/gm)) {
+      if (!m[1].startsWith('_')) found.add(m[1]);
+    }
+  } else if (lang === 'go') {
+    for (const m of clean.matchAll(/^(?:func|type)\s+(?:\([^)]+\)\s+)?([A-Z][A-Za-z0-9_]*)/gm)) {
+      found.add(m[1]);
+    }
+  } else if (lang === 'rust') {
+    for (const m of clean.matchAll(/\bpub\s+(?:async\s+)?(?:fn|struct|enum|trait|type|const)\s+([A-Za-z_][A-Za-z0-9_]*)/g)) {
+      found.add(m[1]);
+    }
+  }
+  return [...found].slice(0, 12);
+}
+
+interface RawImport {
+  specifier: string;
+  kind: DependencyEdge['kind'];
+}
+
+function extractRawImports(source: string, lang: LanguageId): RawImport[] {
+  const clean = stripComments(source, lang);
+  const out: RawImport[] = [];
+
+  if (lang === 'typescript' || lang === 'javascript') {
+    for (const m of clean.matchAll(/\bimport\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]/g)) {
+      out.push({ specifier: m[1], kind: 'static' });
+    }
+    for (const m of clean.matchAll(/\bexport\s+(?:type\s+)?(?:\*|\{[\s\S]*?\})\s+from\s+['"]([^'"]+)['"]/g)) {
+      out.push({ specifier: m[1], kind: 'reexport' });
+    }
+    for (const m of clean.matchAll(/\bimport\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+      out.push({ specifier: m[1], kind: 'dynamic' });
+    }
+    for (const m of clean.matchAll(/\brequire\(\s*['"]([^'"]+)['"]\s*\)/g)) {
+      out.push({ specifier: m[1], kind: 'static' });
+    }
+  } else if (lang === 'python') {
+    for (const m of clean.matchAll(/^\s*from\s+(\.+[A-Za-z0-9_.]*|[A-Za-z0-9_.]+)\s+import\b/gm)) {
+      out.push({ specifier: m[1], kind: 'static' });
+    }
+    for (const m of clean.matchAll(/^\s*import\s+([A-Za-z0-9_.]+)/gm)) {
+      out.push({ specifier: m[1], kind: 'static' });
+    }
+  } else if (lang === 'go') {
+    for (const m of clean.matchAll(/"([^"\n]+)"/g)) {
+      if (m[1].includes('/')) out.push({ specifier: m[1], kind: 'static' });
+    }
+  } else if (lang === 'rust') {
+    for (const m of clean.matchAll(/\buse\s+(?:crate|super)::([A-Za-z0-9_:]+)/g)) {
+      out.push({ specifier: m[1], kind: 'static' });
+    }
+    for (const m of clean.matchAll(/^\s*(?:pub\s+)?mod\s+([A-Za-z0-9_]+)\s*;/gm)) {
+      out.push({ specifier: `./${m[1]}`, kind: 'static' });
+    }
+  }
+
+  return out;
+}
+
+function resolveImport(
+  fromId: string,
+  lang: LanguageId,
+  specifier: string,
+  allFileSet: Set<string>,
+): string | null {
+  const fromDir = path.posix.dirname(fromId);
+
+  if (lang === 'typescript' || lang === 'javascript') {
+    if (!specifier.startsWith('.')) return null;
+    const rawTarget = path.posix.normalize(path.posix.join(fromDir, specifier));
+
+    // Exact match
+    if (allFileSet.has(rawTarget)) return rawTarget;
+
+    // TypeScript ESM convention: import './foo.js' -> resolves to './foo.ts' / './foo.tsx'
+    const strippedJs = rawTarget.replace(/\.(m|c)?jsx?$/, '');
+    const candidates = [
+      ...JS_TS_EXTENSIONS.map((ext) => `${strippedJs}${ext}`),
+      ...JS_TS_EXTENSIONS.map((ext) => `${rawTarget}${ext}`),
+      ...JS_TS_EXTENSIONS.map((ext) => `${rawTarget}/index${ext}`),
+      ...JS_TS_EXTENSIONS.map((ext) => `${strippedJs}/index${ext}`),
+    ];
+    for (const c of candidates) {
+      if (allFileSet.has(c)) return c;
+    }
+    return null;
+  }
+
+  if (lang === 'python') {
+    let baseDir = '';
+    let modPart = specifier;
+    if (specifier.startsWith('.')) {
+      const dots = specifier.match(/^\.+/)?.[0].length ?? 1;
+      modPart = specifier.slice(dots);
+      baseDir = fromDir;
+      for (let i = 1; i < dots; i++) {
+        baseDir = path.posix.dirname(baseDir);
+      }
+      if (baseDir === '.') baseDir = '';
+    }
+    const relMod = modPart.replaceAll('.', '/');
+    const prefix = baseDir ? `${baseDir}/${relMod}` : relMod;
+    const candidates = [`${prefix}.py`, `${prefix}/__init__.py`].map((p) => path.posix.normalize(p));
+    for (const c of candidates) {
+      if (allFileSet.has(c)) return c;
+    }
+    return null;
+  }
+
+  if (lang === 'rust') {
+    const seg = specifier.replace(/^\.\//, '').split('::')[0];
+    const candidates = [
+      path.posix.normalize(path.posix.join(fromDir, `${seg}.rs`)),
+      path.posix.normalize(path.posix.join(fromDir, seg, 'mod.rs')),
+      `src/${seg}.rs`,
+      `src/${seg}/mod.rs`,
+    ];
+    for (const c of candidates) {
+      if (allFileSet.has(c)) return c;
+    }
+    return null;
+  }
+
+  if (lang === 'go') {
+    const suffix = specifier.split('/').slice(-1)[0];
+    for (const file of allFileSet) {
+      if (file.endsWith('.go') && path.posix.dirname(file).endsWith(suffix) && file !== fromId) {
+        return file;
+      }
+    }
+  }
+
+  return null;
+}
+
+export function collectGitChurn(rootDir: string, maxCommits = 200): Map<string, number> {
+  const churn = new Map<string, number>();
+  try {
+    const out = execFileSync(
+      'git',
+      ['log', `-n`, String(maxCommits), '--name-only', '--pretty=format:'],
+      {
+        cwd: rootDir,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 3000,
+      },
+    );
+    for (const line of out.split('\n')) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      churn.set(trimmed, (churn.get(trimmed) ?? 0) + 1);
+    }
+  } catch {
+    // Gracefully skip when directory is not a git repo
+  }
+  return churn;
+}
+
+export function scanRepositoryFiles(
+  rootDir: string,
+  options: { maxFiles?: number } = {},
+): { nodes: FileNode[]; edges: DependencyEdge[] } {
+  const resolvedRoot = path.resolve(rootDir);
+  const maxFiles = options.maxFiles ?? 600;
+  const relFiles: Array<{ rel: string; full: string; lang: LanguageId }> = [];
+
+  const walk = (dir: string) => {
+    if (relFiles.length >= maxFiles) return;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (relFiles.length >= maxFiles) return;
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name) || entry.name.startsWith('.')) continue;
+        walk(path.join(dir, entry.name));
+      } else if (entry.isFile()) {
+        const ext = path.extname(entry.name).toLowerCase();
+        const lang = EXT_TO_LANG[ext];
+        if (!lang) continue;
+        const full = path.join(dir, entry.name);
+        const rel = toPosix(path.relative(resolvedRoot, full));
+        relFiles.push({ rel, full, lang });
+      }
+    }
+  };
+
+  walk(resolvedRoot);
+
+  const fileSet = new Set(relFiles.map((f) => f.rel));
+  const churnMap = collectGitChurn(resolvedRoot);
+  const nodes: FileNode[] = [];
+  const edgeKeys = new Set<string>();
+  const edges: DependencyEdge[] = [];
+
+  for (const item of relFiles) {
+    let source = '';
+    try {
+      source = fs.readFileSync(item.full, 'utf8');
+    } catch {
+      continue;
+    }
+    const lines = source ? source.split('\n').length : 0;
+    const exports = extractExports(source, item.lang);
+    const dir = path.posix.dirname(item.rel);
+    nodes.push({
+      id: item.rel,
+      name: path.posix.basename(item.rel),
+      dir: dir === '.' ? '' : dir,
+      language: item.lang,
+      layer: classifyLayer(item.rel),
+      lines,
+      exports,
+      churn: churnMap.get(item.rel) ?? 0,
+      fanIn: 0,
+      fanOut: 0,
+      blastCount: 0,
+      riskScore: 0,
+    });
+
+    for (const raw of extractRawImports(source, item.lang)) {
+      const target = resolveImport(item.rel, item.lang, raw.specifier, fileSet);
+      if (!target || target === item.rel) continue;
+      const key = `${item.rel}->${target}`;
+      if (edgeKeys.has(key)) continue;
+      edgeKeys.add(key);
+      edges.push({ from: item.rel, to: target, kind: raw.kind });
+    }
+  }
+
+  return { nodes, edges };
+}

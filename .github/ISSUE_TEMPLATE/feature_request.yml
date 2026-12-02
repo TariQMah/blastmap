@@ -1,0 +1,10 @@
+name: Language Parser or Feature Request
+description: Request support for a language, monorepo resolver, or visualization
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+    validations:
+      required: true

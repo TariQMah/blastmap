@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { renderAgentsBlueprint, renderArchitectureSvg, renderDiffMarkdown } from '../src/generators.js';
+import { analyzeDiffImpact, analyzeRepository, computeBlastRadius } from '../src/graph.js';
+import { startExplorerServer } from '../src/server.js';
+
+function createFixtureRepo(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blastmap-fixture-'));
+  const write = (rel: string, content: string) => {
+    const full = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content, 'utf8');
+  };
+
+  write('src/config/env.ts', 'export const PORT = 3000;\n');
+  write('src/db/store.ts', "import { PORT } from '../config/env.js';\nexport function queryUser(id: string) { return { id, PORT }; }\n");
+  write('src/core/auth.ts', "import { queryUser } from '../db/store.js';\nimport { auditLog } from './audit.js';\nexport function verifySession(id: string) { auditLog(id); return queryUser(id); }\n");
+  // Intentional cycle: auth <-> audit
+  write('src/core/audit.ts', "import { verifySession } from './auth.js';\nexport function auditLog(id: string) { return Boolean(verifySession && id); }\n");
+  write('src/routes/users.ts', "import { verifySession } from '../core/auth.js';\nexport function handleUser(id: string) { return verifySession(id); }\n");
+  write('src/server.ts', "import { handleUser } from './routes/users.js';\nexport function start() { return handleUser('1'); }\n");
+  write('src/core/orphan.ts', 'export const unusedHelper = 42;\n');
+  write('test/auth.test.ts', "import { verifySession } from '../src/core/auth.js';\nconsole.log(verifySession);\n");
+
+  return dir;
+}
+
+describe('blastmap static graph, blast radius, cycles & generators', () => {
+  it('scans multi-layer TS repo, traces transitive blast radius, detects cycles and orphans', () => {
+    const dir = createFixtureRepo();
+    try {
+      const graph = analyzeRepository(dir);
+      assert.equal(graph.stats.totalFiles, 8);
+      assert.ok(graph.stats.totalEdges >= 7);
+
+      // Circular dependency: auth.ts <-> audit.ts
+      assert.equal(graph.cycles.length, 1);
+      assert.equal(graph.cycles[0].length, 2);
+      assert.ok(graph.cycles[0].includes('src/core/auth.ts'));
+      assert.ok(graph.cycles[0].includes('src/core/audit.ts'));
+
+      // Orphan detection
+      assert.ok(graph.orphans.includes('src/core/orphan.ts'));
+
+      // Blast radius of editing src/config/env.ts should propagate all the way to server.ts and auth.test.ts!
+      const blast = computeBlastRadius(graph, 'src/config/env.ts');
+      assert.deepEqual(blast.directDependents, ['src/db/store.ts']);
+      assert.ok(blast.allImpacted.includes('src/routes/users.ts'));
+      assert.ok(blast.allImpacted.includes('src/server.ts'));
+      assert.ok(blast.impactedTests.includes('test/auth.test.ts'));
+      assert.ok(blast.impactedEntries.includes('src/server.ts'));
+      assert.ok(blast.impactedRoutes.includes('src/routes/users.ts'));
+      assert.ok(['HIGH', 'CRITICAL'].includes(blast.riskTier));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('generates valid XML isometric architecture SVG, AGENTS.md blueprint, and PR diff markdown', () => {
+    const dir = createFixtureRepo();
+    try {
+      const graph = analyzeRepository(dir);
+
+      const svg = renderArchitectureSvg(graph);
+      assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
+      assert.ok(svg.includes('BLASTMAP'));
+      assert.ok(!svg.includes(' & '), 'SVG must escape all ampersands as &amp;');
+      assert.ok(svg.endsWith('</svg>'));
+
+      const blueprint = renderAgentsBlueprint(graph);
+      assert.ok(blueprint.includes('# Architecture Blueprint'));
+      assert.ok(blueprint.includes('High Blast-Radius Keystones'));
+      assert.ok(blueprint.includes('Circular Dependencies'));
+
+      const diff = analyzeDiffImpact(graph, {
+        baseRef: 'main',
+        changedFiles: ['src/db/store.ts'],
+      });
+      assert.ok(diff.impactedTests.includes('test/auth.test.ts'));
+      const md = renderDiffMarkdown(diff);
+      assert.ok(md.includes('BlastMap PR Impact Report'));
+      assert.ok(md.includes('test/auth.test.ts'));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('serves interactive explorer, JSON graph API, blast API, SVG, and AGENTS.md over HTTP', async () => {
+    const dir = createFixtureRepo();
+    const graph = analyzeRepository(dir);
+    const running = await startExplorerServer(graph, { port: 0 });
+    try {
+      const htmlRes = await fetch(running.url);
+      assert.equal(htmlRes.status, 200);
+      assert.ok((await htmlRes.text()).includes('BLASTMAP'));
+
+      const blastRes = await fetch(`${running.url}/api/blast?file=src/db/store.ts`);
+      assert.equal(blastRes.status, 200);
+      const blast = (await blastRes.json()) as { impactedTests: string[] };
+      assert.ok(blast.impactedTests.includes('test/auth.test.ts'));
+
+      const svgRes = await fetch(`${running.url}/architecture.svg`);
+      assert.equal(svgRes.status, 200);
+      assert.ok((await svgRes.text()).startsWith('<svg '));
+
+      const agentsRes = await fetch(`${running.url}/AGENTS.md`);
+      assert.equal(agentsRes.status, 200);
+      assert.ok((await agentsRes.text()).includes('Architecture Blueprint'));
+    } finally {
+      await running.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

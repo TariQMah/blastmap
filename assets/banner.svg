@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 240" width="1080" height="240" role="img" aria-label="BlastMap — Zero-LLM interactive isometric codebase map and blast-radius simulator">
+  <defs>
+    <linearGradient id="bm-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B0E14"/>
+      <stop offset="100%" stop-color="#141A26"/>
+    </linearGradient>
+    <linearGradient id="bm-orange" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#FF5E1A"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1080" height="240" rx="20" fill="url(#bm-bg)"/>
+  <rect x="1.5" y="1.5" width="1077" height="237" rx="18.5" fill="none" stroke="#253046" stroke-width="1.5"/>
+
+  <!-- Left Typography -->
+  <g transform="translate(56, 48)">
+    <rect x="0" y="0" width="248" height="26" rx="13" fill="#182030" stroke="#2B3954"/>
+    <circle cx="16" cy="13" r="4.5" fill="#FF5E1A"/>
+    <text x="30" y="17" fill="#D5DFEE" font-family="ui-monospace,monospace" font-size="11" font-weight="700" letter-spacing="1.1">ZERO-LLM · STATIC GRAPH</text>
+
+    <text x="0" y="80" fill="#F8FAFC" font-family="ui-sans-serif,system-ui,sans-serif" font-size="54" font-weight="800" letter-spacing="-1.5">blastmap</text>
+    <rect x="242" y="66" width="14" height="14" rx="3" fill="url(#bm-orange)"/>
+
+    <text x="0" y="116" fill="#9AA8BF" font-family="ui-sans-serif,system-ui,sans-serif" font-size="17" font-weight="500">Click any file to trace every route, module, and test it breaks.</text>
+    <text x="0" y="140" fill="#9AA8BF" font-family="ui-sans-serif,system-ui,sans-serif" font-size="17" font-weight="500">Isometric SVG diagrams, Tarjan cycles &amp; AGENTS.md blueprints.</text>
+  </g>
+
+  <!-- Right Isometric Stacked Architecture Layers -->
+  <g transform="translate(615, 22)">
+    <!-- Bottom plane: DATA -->
+    <polygon points="70,152 385,152 335,192 20,192" fill="#0F291E" stroke="#22C55E" stroke-width="1.5"/>
+    <text x="42" y="177" fill="#22C55E" font-family="ui-monospace,monospace" font-size="10" font-weight="800">DATA &amp; STORE</text>
+    <rect x="175" y="162" width="76" height="20" rx="4" fill="#0B131E" stroke="#22C55E"/>
+    <text x="184" y="175" fill="#E2E8F0" font-family="ui-monospace,monospace" font-size="9">store.ts</text>
+
+    <!-- Middle plane: CORE (HOT BLAST SOURCE) -->
+    <polygon points="70,92 385,92 335,132 20,132" fill="#32180C" stroke="#FF5E1A" stroke-width="1.8"/>
+    <text x="42" y="117" fill="#FF783D" font-family="ui-monospace,monospace" font-size="10" font-weight="800">CORE LOGIC</text>
+    <rect x="158" y="102" width="84" height="20" rx="4" fill="#FF5E1A"/>
+    <text x="169" y="115" fill="#FFFFFF" font-family="ui-monospace,monospace" font-size="9.5" font-weight="800">auth.ts ★</text>
+    <rect x="252" y="102" width="82" height="20" rx="4" fill="#0B131E" stroke="#F59E0B"/>
+    <text x="262" y="115" fill="#FDE68A" font-family="ui-monospace,monospace" font-size="9">audit.ts</text>
+
+    <!-- Top plane: ROUTES & TESTS -->
+    <polygon points="70,30 385,30 335,70 20,70" fill="#1C1436" stroke="#A855F7" stroke-width="1.5"/>
+    <text x="42" y="55" fill="#C084FC" font-family="ui-monospace,monospace" font-size="10" font-weight="800">ROUTES / TESTS</text>
+    <rect x="168" y="40" width="84" height="20" rx="4" fill="#27131A" stroke="#FF5E1A"/>
+    <text x="178" y="53" fill="#FDBA74" font-family="ui-monospace,monospace" font-size="9">users.ts</text>
+    <rect x="262" y="40" width="82" height="20" rx="4" fill="#0D2922" stroke="#22C55E"/>
+    <text x="270" y="53" fill="#86EFAC" font-family="ui-monospace,monospace" font-size="9">auth.test</text>
+
+    <!-- Blast-radius glowing connectors -->
+    <path d="M210,162 C210,142 200,136 200,122" fill="none" stroke="#38BDF8" stroke-width="1.6" stroke-dasharray="3 2"/>
+    <path d="M200,102 C200,82 210,74 210,60" fill="none" stroke="#FF5E1A" stroke-width="2"/>
+    <path d="M225,102 C255,82 295,78 302,60" fill="none" stroke="#22C55E" stroke-width="2"/>
+  </g>
+</svg>

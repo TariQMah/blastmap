@@ -1,0 +1,10 @@
+name: Bug Report
+description: Report a scanner, graph, or UI issue
+labels: ["bug", "triage"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+    validations:
+      required: true
